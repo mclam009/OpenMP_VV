@@ -1,0 +1,65 @@
+"""Host-side regression controls for fixes to OpenMP_VV test sources (CC: GCC, CLANG: Clang)."""
+
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class SourceTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.work = Path(work.name)
+        self.exe = self.work / "test"
+        self.env = dict(os.environ, OMP_TARGET_OFFLOAD="DISABLED", OMP_THREAD_LIMIT="1", OMP_NUM_THREADS="1")
+        self.env.pop("OMP_DEFAULT_DEVICE", None)
+
+    def source(self, name):
+        return (ROOT / "tests" / name).read_text()
+
+    def build(self, source, *extra):
+        cmd = [os.environ.get("CC", "gcc"), "-std=c99", "-O2", "-fopenmp", "-foffload=disable",
+               "-I", ROOT / "ompvv", *extra, "-x", "c", "-", "-o", self.exe]
+        subprocess.run(cmd, input=source, cwd=self.work, text=True, check=True, timeout=60)
+
+    def expect(self, code, **env):
+        result = subprocess.run([self.exe], env={**self.env, **env}, cwd=self.work,
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_single_worker_taskloop(self):
+        """A single worker may execute all deferrable tasks."""
+        self.build(self.source("4.5/taskloop/test_taskloop_if.c"))
+        self.expect(0)
+
+    def test_undeferred_taskloop_completes_before_return(self):
+        """Every if(false) iteration completes, on any thread of the team, before the taskloop returns."""
+        source = self.source("4.5/taskloop/test_taskloop_if.c")
+        self.assertIn("#pragma omp taskloop if(M == THRESHOLD) nogroup", source)
+        source = source.replace("#define NUM_THREADS 1000", "#define NUM_THREADS 4")
+        assignment = "thread_ids[i] = omp_get_thread_num();"
+        self.assertEqual(source.count(assignment), 1)
+
+        def run(body, code):
+            self.build(source.replace(assignment, body))
+            output = self.expect(code, OMP_THREAD_LIMIT="4", OMP_NUM_THREADS="4")
+            if code:
+                self.assertIn("Test failed.", output)
+
+        run(assignment, 0)
+        # An undeferrable task may run on a thread other than the encountering one.
+        run("thread_ids[i] = (omp_get_thread_num() + 1) % omp_get_num_threads();", 0)
+        run("thread_ids[i] = M == THRESHOLD ? omp_get_thread_num() : -123;", 1)
+        # Iteration 0 leaves its store to a child task that first waits half a second. libgomp and libomp defer the
+        # child, so the store comes after the taskloop returns; OpenMP would also let the thread run it at once (a
+        # task scheduling point follows its generation), and then the test would pass and this check fail.
+        run("""if (M == THRESHOLD || i != 0) thread_ids[i] = omp_get_thread_num(); else {
+            #pragma omp task
+            { double start = omp_get_wtime(); while (omp_get_wtime() - start < 0.5) {} thread_ids[0] = 0; }
+            }""", 1)
