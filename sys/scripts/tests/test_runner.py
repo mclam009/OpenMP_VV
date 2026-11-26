@@ -36,3 +36,12 @@ class RunnerTests(unittest.TestCase):
         result = self.launch(self.app, "1")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("fixture ran", result.stderr)
+
+    def test_thread_limit(self):
+        """Read the child's limit without allocating any worker threads."""
+        self.app.write_text('#!/bin/sh\necho "limit=$OMP_THREAD_LIMIT"\n')
+        for overrides, expected in (({}, 64), ({"PSTL_VV_THREAD_LIMIT": "7"}, 7)):
+            with self.subTest(expected=expected):
+                result = self.launch(self.app, "1", **overrides)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"limit={expected}", result.stderr)

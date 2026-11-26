@@ -9,7 +9,11 @@
 set -e
 set -u
 
-export OMP_THREAD_LIMIT=$(lscpu -p | grep -c "^[0-9]")
+# Not the number of CPUs (which gave a 12-core machine a limit of 12, so that tests that ask for up to 64 threads got
+# fewer and failed on assertions about the count): 64 is the most that a test asks for and then counts on (the 4.5
+# task tests); tests also name 100, 500 and 1000 (4.5 taskloop) and 10000 (4.5 target teams distribute parallel for),
+# and the limit keeps them from getting that many. PSTL_VV_THREAD_LIMIT sets another value.
+export OMP_THREAD_LIMIT=${PSTL_VV_THREAD_LIMIT:-64}
 
 # Providing option to set time limit through SOLLVE_TIMELIMIT env
 export SOLLVE_TIMELIMIT=${SOLLVE_TIMELIMIT:-60}
