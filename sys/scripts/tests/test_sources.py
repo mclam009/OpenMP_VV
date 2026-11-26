@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -68,3 +69,27 @@ class SourceTests(unittest.TestCase):
         """A skip needs a result line as well as a shell exit code."""
         self.build(self.source("4.5/target/test_target_device1.c"))
         self.assertIn("Test skipped on the host.", self.expect(101))
+
+    def test_nogroup_completes_before_exit(self):
+        """Observe the original target nowait at the boundary, not after a later taskwait."""
+        source = self.source("6.0/target/test_target_data.c")
+        # GCC implements target nowait and taskgroup, not the OpenMP 6 compound target_data.
+        # Give its two grouped blocks real taskgroups; sample a at scope exit for the nogroup block.
+        def lower(match):
+            if "nogroup" in match[0]:
+                return "{ int *at_exit __attribute__((cleanup(observe))) = &a;"
+            return "#pragma omp taskgroup\n{"
+        body, count = re.subn(r"#pragma omp target_data[^\n]*\n\s*\{", lower, source)
+        self.assertEqual(count, 3)
+        control = "static int seen = -1;\nstatic void observe(int **p) { seen = **p; }\n"
+        self.build(control + "#define main suite_main\n" + body + """
+            #undef main
+            int main(void) {
+                int errors;
+                #pragma omp parallel num_threads(1)
+                #pragma omp single
+                errors = test_target_data();
+                return errors != 0 || seen != 1;
+            }
+        """)
+        self.expect(0)
