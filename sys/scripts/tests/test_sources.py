@@ -107,3 +107,8 @@ class SourceTests(unittest.TestCase):
         """Only the storage: Clang 23 still ignores the directive's device_type, with a -Wextra-tokens warning."""
         self.syntax("6.0/target/test_target_teams_groupprivate_devicetype_nohost.c", "-fopenmp",
                     "-fopenmp-version=60")
+
+    def test_taskgraph_target_clauses(self):
+        """GCC checks target/task clauses even when it doesn't recognize the enclosing taskgraph."""
+        self.build(self.source("6.0/taskgraph/test_taskgraph_target.c"))
+        self.expect(0)
