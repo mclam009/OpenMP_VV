@@ -102,3 +102,8 @@ class SourceTests(unittest.TestCase):
 
     def test_groupprivate_storage(self):
         self.syntax("6.0/target/test_target_teams_groupprivate.c", "-fopenmp", "-fopenmp-version=60")
+
+    def test_nohost_groupprivate_storage(self):
+        """Only the storage: Clang 23 still ignores the directive's device_type, with a -Wextra-tokens warning."""
+        self.syntax("6.0/target/test_target_teams_groupprivate_devicetype_nohost.c", "-fopenmp",
+                    "-fopenmp-version=60")
