@@ -63,3 +63,8 @@ class SourceTests(unittest.TestCase):
             #pragma omp task
             { double start = omp_get_wtime(); while (omp_get_wtime() - start < 0.5) {} thread_ids[0] = 0; }
             }""", 1)
+
+    def test_no_device_reports_skip(self):
+        """A skip needs a result line as well as a shell exit code."""
+        self.build(self.source("4.5/target/test_target_device1.c"))
+        self.assertIn("Test skipped on the host.", self.expect(101))
