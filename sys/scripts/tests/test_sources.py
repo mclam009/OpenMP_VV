@@ -93,3 +93,12 @@ class SourceTests(unittest.TestCase):
             }
         """)
         self.expect(0)
+
+    def syntax(self, name, *flags):
+        cmd = [os.environ.get("CLANG", "clang"), "-std=c99", "-I", ROOT / "ompvv", "-fsyntax-only",
+               *flags, ROOT / "tests" / name]
+        result = subprocess.run(cmd, cwd=self.work, text=True, capture_output=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_groupprivate_storage(self):
+        self.syntax("6.0/target/test_target_teams_groupprivate.c", "-fopenmp", "-fopenmp-version=60")
