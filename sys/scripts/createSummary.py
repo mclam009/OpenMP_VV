@@ -67,7 +67,7 @@ class testResult:
 
   def setTestParameters(self, newTestName, newTestPath=None, newCompilerName=None, newCompilerCommand=None, newTestCommit=None, newOMPVersion=None):
     self.testName = newTestName
-    runtimeOnly = (not newTestPath)
+    self.runtimeOnly = not newTestPath
     if newTestPath:  self.testPath = newTestPath 
     if newCompilerName:  self.compilerName = newCompilerName 
     if newCompilerCommand:  self.compilerCommand = newCompilerCommand 

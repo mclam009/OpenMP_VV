@@ -2,6 +2,7 @@
 
 import csv
 import io
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -39,3 +40,7 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(row["runtimePass"], "FAIL")
         self.assertEqual(row["runtimeOutput"], self.diagnostic)
         self.assertEqual(row["gitCommit"], "abc")
+
+    def test_runtime_only_record(self):
+        row, = json.loads(self.report("json"))
+        self.assertIs(row["Runtime only"], True)
