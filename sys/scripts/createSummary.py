@@ -377,6 +377,9 @@ def main():
     outputFile = open(args.output[0], 'w')
     outputFile.write(formatedOutput)
   else:
+    if args.format and args.format[0].lower() != 'summary':
+      print(formatedOutput, end="" if formatedOutput.endswith("\n") else "\n")
+      return
     print(formatedOutput)
     print("Condensed Summary by file type:")
     for ext in acceptable_extensions:

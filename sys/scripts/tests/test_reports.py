@@ -44,3 +44,8 @@ class ReportTests(unittest.TestCase):
     def test_runtime_only_record(self):
         row, = json.loads(self.report("json"))
         self.assertIs(row["Runtime only"], True)
+
+    def test_machine_formats_on_stdout(self):
+        for fmt in ("csv", "json"):
+            with self.subTest(fmt=fmt):
+                self.assertEqual(self.report(fmt, stdout=True).rstrip("\n"), self.report(fmt).rstrip("\n"))
