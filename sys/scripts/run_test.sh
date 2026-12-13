@@ -47,8 +47,8 @@ function report ()
 # Consume test-specific environmental variable arguments.
 # Note: In case there are none, env ignores an empty variable array.
 declare -a env_data
-while [[ "$1" = "--env" ]]; do
-  if [[ -z "$2" ]]; then
+while [[ "${1:-}" = "--env" ]]; do
+  if [[ $# -lt 3 || -z "${2:-}" ]]; then
     echo 'ERROR: Expected 'name val' arguments with --env' 1>&2
     exit -1
   fi
@@ -75,7 +75,7 @@ fi
 app=$1
 
 set +e
-output+=$(env ${env_data[@]+"${env_data[@]}"} timeout $SOLLVE_TIMELIMIT "$app" 2>&1)
+output=$(env ${env_data[@]+"${env_data[@]}"} timeout "$SOLLVE_TIMELIMIT" "$app" 2>&1)
 status=$?
 set -e
 
@@ -85,10 +85,10 @@ if [[ ${output} == *"Test skipped"* ]]; then
   status=${OMPVV_SKIPPED_EXIT_CODE}
 fi
 
-if [ -z $2 ]; then
-  report $(basename $app) $status
+if [ -z "${2:-}" ]; then
+  report "$(basename "$app")" "$status"
 else
-  report $(basename $app) $status "$output"
+  report "$(basename "$app")" "$status" "$output"
 fi
 
 unset report

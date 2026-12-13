@@ -45,3 +45,11 @@ class RunnerTests(unittest.TestCase):
                 result = self.launch(self.app, "1", **overrides)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"limit={expected}", result.stderr)
+
+    def test_optional_log_argument(self):
+        """The documented APP-only invocation must propagate the child's status."""
+        for code in (0, 7):
+            with self.subTest(code=code):
+                result = self.launch(self.app, CODE=str(code))
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertIn(f"exit code: {code}", result.stdout)
