@@ -74,8 +74,10 @@ class RunnerTests(unittest.TestCase):
         realpath.chmod(0o755)
 
     def make_run(self, name, mode, **env):
+        # With CC=none the Makefile fixes the status file's name only for runonly targets; elsewhere each use of
+        # its default draws a new $RANDOM, and the footer reads a file that nothing wrote.
         cmd = ["make", "-sf", ROOT / "Makefile", f"bin/{name}.c.{mode}", "CC=none", "CXX=none", "FC=none",
-               "VERBOSE=1", "LOG_ALL=1", "OMP_VERSION=6.0"]
+               "VERBOSE=1", "LOG_ALL=1", "OMP_VERSION=6.0", f"LOGTEMPFILE={self.work / 'status'}"]
         result = subprocess.run(cmd, cwd=self.work, env={**self.env, **env}, text=True, capture_output=True,
                                 timeout=20)
         # The log's helpers report their failures only on standard error.
@@ -101,3 +103,17 @@ class RunnerTests(unittest.TestCase):
                 self.assertIn(f"probe.c.o: {label}. exit code: {displayed}", output.splitlines())
                 self.assertEqual(self.log_fields("probe", "BEGIN")[5], "bin/probe.c")
                 self.assertEqual(self.log_fields("probe", "END")[5], footer)
+
+    def test_prebuilt_thread_reserve(self):
+        """Both C run modes must supply the reservation to the child."""
+        self.make_fixture()
+        name = "probe_THREADS_RESERVE"
+        self.app.write_text('#!/bin/sh\n[ "$OMP_THREAD_LIMIT" = 16 ] && '
+                            '[ "$(echo "$OMP_THREADS_RESERVE" | tr -d " ")" = "structured(5),free_agent(2)" ]\n')
+        self.app.rename(self.work / f"bin/{name}.c.o")
+        for mode in ("run", "runonly"):
+            with self.subTest(mode=mode):
+                output = self.make_run(name, mode, OMP_THREADS_RESERVE="")
+                self.assertIn(f"{name}.c.o: PASS. exit code: 0", output.splitlines())
+                self.assertEqual(self.log_fields(name, "BEGIN")[5], f"bin/{name}.c")
+                self.assertEqual(self.log_fields(name, "END")[5], "PASS")
