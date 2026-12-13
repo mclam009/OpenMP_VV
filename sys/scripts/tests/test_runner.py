@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -53,3 +54,50 @@ class RunnerTests(unittest.TestCase):
                 result = self.launch(self.app, CODE=str(code))
                 self.assertEqual(result.returncode, code, result.stderr)
                 self.assertIn(f"exit code: {code}", result.stdout)
+
+    def make_fixture(self):
+        (self.work / "sys").symlink_to(ROOT / "sys", target_is_directory=True)
+        (self.work / "tests/6.0").mkdir(parents=True)
+        (self.work / "bin").mkdir()
+        (self.work / "logs").mkdir()
+        # The log header names the test through `realpath --relative-to`, which macOS's realpath lacks
+        # (setup.sh gives the suite GNU's); this one does only what the header needs.
+        realpath = self.work / "realpath"
+        realpath.write_text(f"#!{sys.executable}\n"
+                            "import os, sys\n"
+                            "base = os.getcwd()\n"
+                            "for arg in sys.argv[1:]:\n"
+                            "    if arg.startswith('--relative-to='):\n"
+                            "        base = arg.split('=', 1)[1]\n"
+                            "    else:\n"
+                            "        print(os.path.relpath(os.path.realpath(arg), os.path.realpath(base)))\n")
+        realpath.chmod(0o755)
+
+    def make_run(self, name, mode, **env):
+        cmd = ["make", "-sf", ROOT / "Makefile", f"bin/{name}.c.{mode}", "CC=none", "CXX=none", "FC=none",
+               "VERBOSE=1", "LOG_ALL=1", "OMP_VERSION=6.0"]
+        result = subprocess.run(cmd, cwd=self.work, env={**self.env, **env}, text=True, capture_output=True,
+                                timeout=20)
+        # The log's helpers report their failures only on standard error.
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        return result.stdout
+
+    def log_fields(self, name, section):
+        """The fields of the log's last header or footer of the section (`BEGIN` or `END`)."""
+        lines = (self.work / f"logs/{name}.c.log").read_text().splitlines()
+        return [line for line in lines if line.startswith(f"*-*-*{section}*-*-*RUN")][-1].split("*-*-*")
+
+    def test_skip_requires_status_and_report(self):
+        """A diagnostic must not turn a failure or timeout into a skip in either report."""
+        self.make_fixture()
+        self.app.rename(self.work / "bin" / self.app.name)
+        skip = "[OMPVV_RESULT: probe.c] Test skipped on the host."
+        for code, text, label, footer in ((101, skip, "SKIPPED: TEST NOT RUN", "SKIPPED"),
+                                          (101, "not skipped", "FAIL", "FAIL"),
+                                          (1, skip, "FAIL", "FAIL"), (124, skip, "FAIL: TEST HAS TIMEOUT", "FAIL")):
+            with self.subTest(code=code, text=text):
+                output = self.make_run("probe", "runonly", CODE=str(code), MESSAGE=text)
+                displayed = -667 if footer == "SKIPPED" else code
+                self.assertIn(f"probe.c.o: {label}. exit code: {displayed}", output.splitlines())
+                self.assertEqual(self.log_fields("probe", "BEGIN")[5], "bin/probe.c")
+                self.assertEqual(self.log_fields("probe", "END")[5], footer)

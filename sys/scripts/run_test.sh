@@ -81,7 +81,8 @@ set -e
 
 output=$(printf '%s\n' "${output}" | uniq)
 
-if [[ ${output} == *"Test skipped"* ]]; then
+if [[ $status -eq $((OMPVV_SKIPPED_EXIT_CODE & 255)) ]] &&
+   grep -Eq '^\[OMPVV_RESULT: [^]]+\] Test skipped( on the (host|device))?\.$' <<<"$output"; then
   status=${OMPVV_SKIPPED_EXIT_CODE}
 fi
 

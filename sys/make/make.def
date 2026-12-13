@@ -45,7 +45,7 @@ endef
 define CHECK_OUTPUT
 output=$$($(1)); \
 rc=$$?; \
-if echo "$$output" | grep -q "Test skipped"; then \
+if [ $$rc -eq 101 ] && grep -Eq '^.+\.o: SKIPPED: TEST NOT RUN\. exit code: -667$$' <<< "$$output"; then \
     echo "SKIPPED" > $(LOGTEMPFILE); \
 elif [ $$rc -eq 0 ]; then \
     echo "PASS" > $(LOGTEMPFILE); \
