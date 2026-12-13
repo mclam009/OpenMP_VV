@@ -124,3 +124,30 @@ class SourceTests(unittest.TestCase):
         self.build(source.replace(check, "x[N-1] = -1;\n" + check))
         with self.subTest(fault="damaged last element"):
             self.expect(1, OMP_TARGET_OFFLOAD="DEFAULT")
+
+    def test_async_copy_errors_and_payload(self):
+        source = self.source("5.1/target/test_target_memcpy_async_no_obj.c")
+        # Allocate on the initial device. Exercise the suite's transfer/check logic, not physical offload.
+        control = r"""
+            #include <stdlib.h>
+            #include <string.h>
+            #include <omp.h>
+            static int copy(void *dst, const void *src, size_t n, size_t off1, size_t off2,
+                            int d, int s, int count, omp_depend_t *deps) {
+                static int calls;
+                int fault = atoi(getenv("FAULT"));
+                ++calls;
+                if (fault == 1 && calls == 1) return 7;
+                if (fault == 3 && calls == 1) { memset(dst, 0, n); return 0; }
+                int rc = omp_target_memcpy_async(dst, src, n, off1, off2, d, s, count, deps);
+                #pragma omp taskwait
+                return fault == 2 && calls == 2 ? 9 : rc;
+            }
+            #define omp_get_num_devices() (omp_get_initial_device() + 1)
+            #define omp_get_default_device() omp_get_initial_device()
+            #define omp_target_memcpy_async copy
+        """
+        self.build(control + source)
+        for fault in (0, 1, 2, 3):
+            with self.subTest(fault=fault):
+                self.expect(int(fault != 0), FAULT=str(fault))
