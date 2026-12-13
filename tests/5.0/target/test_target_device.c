@@ -57,6 +57,7 @@ int test_target_device_ancestor() {
 
     OMPVV_ERROR_IF(which_device != 75, "Target region was executed on a target device. Due to ancestor device-modifier, "
                                          "this region should execute on a host device");
+    OMPVV_TEST_AND_SET(errors, which_device != 75);
 
 
     return errors;
@@ -77,27 +78,19 @@ int test_target_device_device_num() {
     target_device_num = host_device_num;
 
     
-    OMPVV_TEST_AND_SET(errors, omp_get_num_devices() <= 0);
-    OMPVV_WARNING_IF(omp_get_num_devices() <= 0, "[SKIPPED] Since no target devices were found, this test "
-                                                 "will be skipped");
-	
-    if (omp_get_num_devices() > 0) {
-         
-        first_device_num = omp_get_num_devices() - 1;
-        #pragma omp target device(device_num: first_device_num) map(tofrom: b, target_device_num) 
-        {
-            for (int i = 0; i < N; i++) {
-                b[i] = b[i] + 2;
-            }
- 
-            target_device_num = omp_get_device_num();
+    first_device_num = omp_get_num_devices() - 1;
+    OMPVV_TEST_AND_SET_VERBOSE(errors, first_device_num < 0);
+    if (errors) return errors;
+
+    #pragma omp target device(device_num: first_device_num) map(tofrom: b, target_device_num)
+    {
+        for (int i = 0; i < N; i++) {
+            b[i] = b[i] + 2;
         }
 
-        OMPVV_ERROR_IF(target_device_num != first_device_num, "Target region was not executed " 
-                   "on the specified target device number");   
-
+        target_device_num = omp_get_device_num();
     }
-
+    OMPVV_TEST_AND_SET_VERBOSE(errors, target_device_num != first_device_num);
     OMPVV_TEST_AND_SET(errors, target_device_num == host_device_num);
 
     return errors;

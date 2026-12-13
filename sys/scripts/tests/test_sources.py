@@ -151,3 +151,29 @@ class SourceTests(unittest.TestCase):
         for fault in (0, 1, 2, 3):
             with self.subTest(fault=fault):
                 self.expect(int(fault != 0), FAULT=str(fault))
+
+    def test_device_selection_errors(self):
+        source = self.source("5.0/target/test_target_device.c")
+        for token in ("device(device_num: first_device_num)", "which_device = 75;"):
+            self.assertEqual(source.count(token), 1)
+        control = r"""
+            #include <stdlib.h>
+            #include <omp.h>
+            static int device_number(void) {
+                static int call;
+                return call++ == 0 ? 0 : atoi(getenv("NUMBER"));
+            }
+            #define omp_get_device_num() device_number()
+            #define omp_get_num_devices() 3
+            #define main suite_main
+        """
+        # Force host execution, then vary only the observed device number and the ancestor write.
+        body = source.replace("device(device_num: first_device_num)", "if(0)")
+        body = body.replace("which_device = 75;", "which_device = atoi(getenv(\"ANCESTOR\"));")
+        self.build(control + body + """
+            #undef main
+            int main(void) { return !!(test_target_device_ancestor() || test_target_device_device_num()); }
+        """)
+        for number, ancestor, expected in (("2", "75", 0), ("1", "75", 1), ("2", "0", 1)):
+            with self.subTest(number=number, ancestor=ancestor):
+                self.expect(expected, NUMBER=number, ANCESTOR=ancestor)
