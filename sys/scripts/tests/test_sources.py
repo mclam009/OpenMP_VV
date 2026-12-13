@@ -112,3 +112,15 @@ class SourceTests(unittest.TestCase):
         """GCC checks target/task clauses even when it doesn't recognize the enclosing taskgraph."""
         self.build(self.source("6.0/taskgraph/test_taskgraph_target.c"))
         self.expect(0)
+
+    def test_policy_and_last_element(self):
+        source = self.source("5.0/program_control/test_omp_target_offload_env_DEFAULT.c")
+        self.build(source)
+        self.expect(0, OMP_TARGET_OFFLOAD="DEFAULT")
+        with self.subTest(fault="wrong policy"):
+            self.expect(1, OMP_TARGET_OFFLOAD="DISABLED")
+        check = "OMPVV_TEST_AND_SET_VERBOSE(errors, scalar != 70);"
+        self.assertEqual(source.count(check), 1)
+        self.build(source.replace(check, "x[N-1] = -1;\n" + check))
+        with self.subTest(fault="damaged last element"):
+            self.expect(1, OMP_TARGET_OFFLOAD="DEFAULT")

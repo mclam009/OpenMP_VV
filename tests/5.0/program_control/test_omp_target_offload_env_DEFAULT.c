@@ -40,15 +40,14 @@ offload_policy_t get_offload_policy() {
    if(env == NULL) return NOTSET;
 
    end = env + strlen(env);
-   while (      *env && isspace(*(env  )) ) env++;
+   while (*env && isspace((unsigned char)*env)) env++;
+   while (end != env && isspace((unsigned char)end[-1])) end--;
+   n = end - env;
 
-      while (end != env && isspace(*(end-1)) ) end--;
-      n = (int)(end - env);
-
-      if      (n == 9 && !strncasecmp(env, "MANDATORY",n)) return MANDATORY;
-      else if (n == 8 && !strncasecmp(env, "DISABLED" ,n)) return DISABLED ;
-      else if (n == 7 && !strncasecmp(env, "DEFAULT"  ,n)) return DEFAULT  ;
-      else                                                 return UNKNOWN  ;
+   if (n == 9 && !strncasecmp(env, "MANDATORY", n)) return MANDATORY;
+   if (n == 8 && !strncasecmp(env, "DISABLED", n)) return DISABLED;
+   if (n == 7 && !strncasecmp(env, "DEFAULT", n)) return DEFAULT;
+   return UNKNOWN;
 }
 
 int main() {
@@ -64,7 +63,7 @@ int main() {
    // initialize values on the host
    scalar = 17;
    on_init_dev = 1;
-   for (i = 0; i < 0; i++) {
+   for (i = 0; i < N; i++) {
       x[i] = 5;
    }
 
@@ -72,15 +71,15 @@ int main() {
    {
       on_init_dev=omp_is_initial_device();
       scalar = scalar + 53;
-      for (i = 0; i < 0; i++) {
-         x[i] = i*2;
+      for (i = 0; i < N; i++) {
+         x[i] += i*2;
       }
    }
 
    // check for updated values back on host      
    OMPVV_TEST_AND_SET_VERBOSE(errors, scalar != 70);   
-   for (i = 0; i < 0; i++) {
-      OMPVV_TEST_AND_SET_VERBOSE(errors, x[i] != i*2);
+   for (i = 0; i < N; i++) {
+      OMPVV_TEST_AND_SET_VERBOSE(errors, x[i] != 5 + i*2);
    }
    
    // check to see if execution followed specified policy
@@ -93,12 +92,13 @@ int main() {
    OMPVV_ERROR_IF(policy==DISABLED && on_init_dev == 0, "Did not follow DISABLED policy and executed target region on device instead of executing on host");
    OMPVV_TEST_AND_SET(errors, policy==DISABLED && on_init_dev == 0);
   
-   OMPVV_ERROR_IF(policy==MANDATORY && isOffloading == 1 && on_init_dev != 0, "Did not follow MANDATORY, instead executed target region on host even though device was available");
-   OMPVV_TEST_AND_SET(errors, policy==MANDATORY && isOffloading == 1 && on_init_dev != 0);
+   OMPVV_TEST_AND_SET_VERBOSE(errors, policy == MANDATORY && on_init_dev &&
+                              omp_get_default_device() != omp_get_initial_device());
  
    OMPVV_ERROR_IF(policy==NOTSET, "OMP_TARGET_OFFLOAD has not been set");
    OMPVV_ERROR_IF(policy==UNKNOWN,"OMP_TARGET_OFFLOAD has an unknown value '%s'", getenv("OMP_TARGET_OFFLOAD"));
    OMPVV_ERROR_IF(policy!=NOTSET && policy!=EXPECTED_POLICY, "OMP_TARGET_OFFLOAD has unexpected value '%s'", getenv("OMP_TARGET_OFFLOAD"));
+   OMPVV_TEST_AND_SET(errors, policy != EXPECTED_POLICY);
 
    OMPVV_REPORT_AND_RETURN(errors);
 }
