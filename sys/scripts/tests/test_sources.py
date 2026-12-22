@@ -177,3 +177,18 @@ class SourceTests(unittest.TestCase):
         for number, ancestor, expected in (("2", "75", 0), ("1", "75", 1), ("2", "0", 1)):
             with self.subTest(number=number, ancestor=ancestor):
                 self.expect(expected, NUMBER=number, ANCESTOR=ancestor)
+
+    def test_dynamic_lastprivate(self):
+        """Reject a missing copy-out, a value from an earlier chunk and incomplete iteration coverage."""
+        source = self.source("5.0/parallel_for/test_parallel_for_lastprivate_dynamic.c")
+        team = dict(OMP_THREAD_LIMIT="4", OMP_NUM_THREADS="4")
+        self.build(source)
+        self.assertIn("Test skipped.", self.expect(101))
+        self.assertIn("Test passed.", self.expect(0, **team))
+        for original, fault in (("lastprivate(last32)", "private(last32)"),
+                                ("last64 = i;", "last64 = i == 1 ? 3 : i;"),
+                                ("++visits32[i];", "visits32[i] += (i != 0);")):
+            with self.subTest(fault=fault):
+                self.assertEqual(source.count(original), 1)
+                self.build(source.replace(original, fault))
+                self.assertIn("Test failed.", self.expect(1, **team))
