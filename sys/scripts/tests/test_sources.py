@@ -192,3 +192,33 @@ class SourceTests(unittest.TestCase):
                 self.assertEqual(source.count(original), 1)
                 self.build(source.replace(original, fault))
                 self.assertIn("Test failed.", self.expect(1, **team))
+
+    def test_hard_pause_reentry(self):
+        """A failed pause, a stale first query after it or a serialized team must not pass."""
+        source = self.source("5.0/program_control/test_omp_pause_resource_all_hard.cpp")
+        pause = "omp_pause_resource_all(omp_pause_hard)"
+        include = '#include "ompvv.h"\n'
+        # The first rank query after the pause sees the paused root's state: rank 1.
+        stale = ((include, include + "static int stale;\n"
+                  "#define omp_get_thread_num() (stale ? (stale = 0, 1) : omp_get_thread_num())\n"),
+                 (pause, "(stale = 1, " + pause + ")"))
+        team = dict(OMP_THREAD_LIMIT="2", OMP_NUM_THREADS="2")
+
+        def build(*faults):
+            body = source
+            for original, fault in faults:
+                self.assertEqual(source.count(original), 1)
+                body = body.replace(original, fault)
+            # GCC's C driver, as for the C tests, with the C++ library it links only for g++
+            cmd = [os.environ.get("CC", "gcc"), "-std=c++11", "-O2", "-fopenmp", "-foffload=disable", "-pthread",
+                   "-I", ROOT / "ompvv", "-x", "c++", "-", "-lstdc++", "-o", self.exe]
+            subprocess.run(cmd, input=body, cwd=self.work, text=True, check=True, timeout=60)
+
+        build()
+        self.assertIn("Test skipped.", self.expect(101))
+        self.assertIn("Test passed.", self.expect(0, **team))
+        for name, faults in (("failed pause", ((pause, "1"),)), ("stale first query", stale),
+                             ("serialized team", (("num_threads(2)", "num_threads(1)"),))):
+            with self.subTest(fault=name):
+                build(*faults)
+                self.assertIn("Test failed.", self.expect(1, **team))
