@@ -34,6 +34,16 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         return result.stdout
 
+    def build_cxx(self, source, *faults):
+        """Builds a C++ test after replacing each (original, fault) pair, whose original must occur once."""
+        for original, fault in faults:
+            self.assertEqual(source.count(original), 1)
+            source = source.replace(original, fault)
+        # GCC's C driver, as for the C tests, with the C++ library it links only for g++
+        cmd = [os.environ.get("CC", "gcc"), "-std=c++11", "-O2", "-fopenmp", "-foffload=disable", "-pthread",
+               "-I", ROOT / "ompvv", "-x", "c++", "-", "-lstdc++", "-o", self.exe]
+        subprocess.run(cmd, input=source, cwd=self.work, text=True, check=True, timeout=60)
+
     def test_single_worker_taskloop(self):
         """A single worker may execute all deferrable tasks."""
         self.build(self.source("4.5/taskloop/test_taskloop_if.c"))
@@ -203,22 +213,26 @@ class SourceTests(unittest.TestCase):
                   "#define omp_get_thread_num() (stale ? (stale = 0, 1) : omp_get_thread_num())\n"),
                  (pause, "(stale = 1, " + pause + ")"))
         team = dict(OMP_THREAD_LIMIT="2", OMP_NUM_THREADS="2")
-
-        def build(*faults):
-            body = source
-            for original, fault in faults:
-                self.assertEqual(source.count(original), 1)
-                body = body.replace(original, fault)
-            # GCC's C driver, as for the C tests, with the C++ library it links only for g++
-            cmd = [os.environ.get("CC", "gcc"), "-std=c++11", "-O2", "-fopenmp", "-foffload=disable", "-pthread",
-                   "-I", ROOT / "ompvv", "-x", "c++", "-", "-lstdc++", "-o", self.exe]
-            subprocess.run(cmd, input=body, cwd=self.work, text=True, check=True, timeout=60)
-
-        build()
+        self.build_cxx(source)
         self.assertIn("Test skipped.", self.expect(101))
         self.assertIn("Test passed.", self.expect(0, **team))
         for name, faults in (("failed pause", ((pause, "1"),)), ("stale first query", stale),
                              ("serialized team", (("num_threads(2)", "num_threads(1)"),))):
             with self.subTest(fault=name):
-                build(*faults)
+                self.build_cxx(source, *faults)
                 self.assertIn("Test failed.", self.expect(1, **team))
+
+    def test_repeated_pause(self):
+        """A pause rejected after an earlier one, on this or another thread, or a serialized team must not pass."""
+        source = self.source("5.0/program_control/test_omp_pause_resource_all_repeat.cpp")
+        team = dict(OMP_THREAD_LIMIT="2", OMP_NUM_THREADS="2")
+        self.build_cxx(source)
+        self.assertIn("Test skipped.", self.expect(101))
+        self.assertIn("Test passed.", self.expect(0, **team))
+        for name, kind in (("again", "hard"), ("soft", "soft"), ("last", "hard")):
+            with self.subTest(fault=f"{name} pause rejected"):
+                self.build_cxx(source, (f"int {name} = omp_pause_resource_all(omp_pause_{kind});", f"int {name} = 1;"))
+                self.assertIn("Test failed.", self.expect(1, **team))
+        with self.subTest(fault="serialized team"):
+            self.build_cxx(source, ("omp_set_num_threads(2)", "omp_set_num_threads(1)"))
+            self.assertIn("Test failed.", self.expect(1, **team))
