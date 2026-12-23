@@ -262,3 +262,21 @@ class SourceTests(unittest.TestCase):
             self.build(self.faulty(source, ('setenv("OMP_CANCELLATION", "true", 1);',
                                             'setenv("OMP_CANCELLATION", "false", 1);')))
             self.assertIn("Test skipped.", self.expect(101, **team))
+
+    def test_cancel_sections_reuse(self):
+        """Lost and repeated sections after a cancelled sections construct fail; no cancellation skips."""
+        source = self.source("4.5/parallel_sections/test_parallel_sections_cancel_reuse.c")
+        team = dict(OMP_THREAD_LIMIT="4", OMP_NUM_THREADS="4")
+        self.build(source)
+        self.assertIn("Test skipped.", self.expect(101))
+        self.assertIn("Test passed.", self.expect(0, **team))
+        for name, fault in (("lost section", ("++counts[k];", "counts[k] += k != 3;")),
+                            ("repeated section", ("++counts[k];", "counts[k] += 2;")),
+                            ("repeated in the cancelled construct", ("++cancelled[k];", "cancelled[k] += 2;"))):
+            with self.subTest(fault=name):
+                self.build(self.faulty(source, fault))
+                self.assertIn("Test failed.", self.expect(1, **team))
+        with self.subTest(fault="cancellation stays off"):
+            self.build(self.faulty(source, ('setenv("OMP_CANCELLATION", "true", 1);',
+                                            'setenv("OMP_CANCELLATION", "false", 1);')))
+            self.assertIn("Test skipped.", self.expect(101, **team))
