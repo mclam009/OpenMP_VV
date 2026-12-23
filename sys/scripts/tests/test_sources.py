@@ -288,6 +288,28 @@ class SourceTests(unittest.TestCase):
             self.build_clang(source)
             self.assertIn("Test skipped.", self.expect(101, OMP_TOOL="disabled", **team))
 
+    def test_threadprivate_new_threads(self):
+        """A copy left by a dead thread, an unconstructed object, a lost value and a rejected pause must not pass."""
+        source = self.source("5.0/program_control/test_threadprivate_new_threads.cpp")
+        team = dict(OMP_THREAD_LIMIT="4", OMP_NUM_THREADS="4")
+        self.build_cxx(source)
+        self.assertIn("Test skipped.", self.expect(101))
+        self.assertIn("Test passed.", self.expect(0, **team))
+        # A runtime that gives a new thread the copy of the one that last had its slot: the constructor starts from
+        # the last value that a thread stored
+        stale = (("struct counted {", "static int stale = -1;\nstruct counted {"), ("value(-1)", "value(stale)"),
+                 ("tp.value = 999;", "tp.value = stale = 999;"))
+        for name, faults in (
+                ("copy of a dead thread", stale),
+                ("unconstructed object", (("magic[rank] = tp.magic;", "magic[rank] = rank == 2 ? DEAD : tp.magic;"),)),
+                ("value not kept", (("value2[rank] != 100 + rank", "value2[rank] != 101 + rank"),)),
+                ("pause rejected", (("omp_pause_resource_all(omp_pause_hard) != 0", "1"),)),
+                ("foreign value after the pause",
+                 (("value3[rank] != -1 && value3[rank] != 100 + rank", "value3[rank] != 999"),))):
+            with self.subTest(fault=name):
+                self.build_cxx(source, *faults)
+                self.assertIn("Test failed.", self.expect(1, **team))
+
     def test_cancel_sections_reuse(self):
         """Lost and repeated sections after a cancelled sections construct fail; no cancellation skips."""
         source = self.source("4.5/parallel_sections/test_parallel_sections_cancel_reuse.c")
