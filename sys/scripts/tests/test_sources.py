@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -262,6 +263,30 @@ class SourceTests(unittest.TestCase):
             self.build(self.faulty(source, ('setenv("OMP_CANCELLATION", "true", 1);',
                                             'setenv("OMP_CANCELLATION", "false", 1);')))
             self.assertIn("Test skipped.", self.expect(101, **team))
+
+    def build_clang(self, source, *faults):
+        """Builds a C test with Clang and its OpenMP runtime after replacing each (original, fault) pair."""
+        cmd = [os.environ.get("CLANG", "clang"), "-std=c99", "-O2", "-fopenmp", "-I", ROOT / "ompvv", "-x", "c", "-",
+               "-o", self.exe]
+        subprocess.run(cmd, input=self.faulty(source, *faults), cwd=self.work, text=True, check=True, timeout=60)
+
+    @unittest.skipUnless(shutil.which(os.environ.get("CLANG", "clang")), "needs Clang and its libomp (OMPT)")
+    def test_taskwait_depend_ompt_tool(self):
+        """A wrong taskwait result fails; a tool that does not start, or is disabled, skips."""
+        source = self.source("5.0/taskwait/test_taskwait_depend_ompt_tool.c")
+        team = dict(OMP_THREAD_LIMIT="4", OMP_NUM_THREADS="4")
+        self.build_clang(source)
+        self.assertIn("Test skipped.", self.expect(101))
+        self.assertIn("Test passed.", self.expect(0, **team))
+        with self.subTest(fault="task ran after the taskwait"):
+            self.build_clang(source, ("value = rank + 1;", "value = rank + 2;"))
+            self.assertIn("Test failed.", self.expect(1, **team))
+        with self.subTest(fault="no tool"):
+            self.build_clang(source, ("return &result;", "return NULL;"))
+            self.assertIn("Test skipped.", self.expect(101, **team))
+        with self.subTest(fault="tool disabled"):
+            self.build_clang(source)
+            self.assertIn("Test skipped.", self.expect(101, OMP_TOOL="disabled", **team))
 
     def test_cancel_sections_reuse(self):
         """Lost and repeated sections after a cancelled sections construct fail; no cancellation skips."""
