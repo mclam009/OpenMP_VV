@@ -236,3 +236,29 @@ class SourceTests(unittest.TestCase):
         with self.subTest(fault="serialized team"):
             self.build_cxx(source, ("omp_set_num_threads(2)", "omp_set_num_threads(1)"))
             self.assertIn("Test failed.", self.expect(1, **team))
+
+    def faulty(self, source, *faults):
+        """Returns the source after replacing each (original, fault) pair, whose original must occur once."""
+        for original, fault in faults:
+            self.assertEqual(source.count(original), 1, original)
+            source = source.replace(original, fault)
+        return source
+
+    def test_cancel_dispatch_reuse(self):
+        """Lost, repeated and misordered iterations after a cancelled loop fail; no cancellation skips."""
+        source = self.source("4.5/parallel_for/test_parallel_for_cancel_dispatch_reuse.c")
+        team = dict(OMP_THREAD_LIMIT="4", OMP_NUM_THREADS="4")
+        self.build(source)
+        self.assertIn("Test skipped.", self.expect(101))
+        self.assertIn("Test passed.", self.expect(0, **team))
+        for name, fault in (("lost iteration", ("++counts[i];", "counts[i] += i != 5;")),
+                            ("repeated iteration", ("++counts[i];", "counts[i] += 2;")),
+                            ("repeated in the cancelled loop", ("++cancelled[i];", "cancelled[i] += 2;")),
+                            ("ordered regions out of order", ("++next_ordered;", "next_ordered += 2;"))):
+            with self.subTest(fault=name):
+                self.build(self.faulty(source, fault))
+                self.assertIn("Test failed.", self.expect(1, **team))
+        with self.subTest(fault="cancellation stays off"):
+            self.build(self.faulty(source, ('setenv("OMP_CANCELLATION", "true", 1);',
+                                            'setenv("OMP_CANCELLATION", "false", 1);')))
+            self.assertIn("Test skipped.", self.expect(101, **team))
